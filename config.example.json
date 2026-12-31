@@ -2,7 +2,7 @@
   "_readme": "示例配置。首次使用请复制为 config.json，并按需修改；改完重跑 approve.ps1 -Action all 才生效。",
   "_readme_apps": "apps 里每个元素的 process 是进程名（小写、不带 .exe），只在这个进程的窗口里找授权框。别把浏览器整类加进来，会误点网页上的按钮。",
 
-  "mode": "auto",
+  "mode": "dry_run",
   "interval_seconds": 0.6,
   "cooldown_seconds": 6,
   "save_shots": true,

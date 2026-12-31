@@ -5,6 +5,9 @@ logs/
 *.ps1.bak
 config.json
 
+# 例外：文档配图（已脱敏，故意入库）
+!docs/img/*.png
+
 # 测试产生的回执
 tests/_test_result.txt
 

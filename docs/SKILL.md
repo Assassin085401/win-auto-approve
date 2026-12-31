@@ -11,23 +11,27 @@ description: |
 
 给用户（Windows 本机）用的常驻小工具：盯住豆包工作 / WorkBuddy 的窗口，发现「允许」+「拒绝/取消」成对出现的确认框，就替用户点掉。
 
-## 这台机器上的实测结论（别重复踩坑）
+## 参考环境与实测结论（换机器请先按下面「新环境自检」重校，别照搬）
+
+以下结论全部来自同一台参考机：Windows 11 · 单显示器 2560×1440 @125% · 目标应用豆包工作与 WorkBuddy。它们是**踩坑记录**，不是通用参数。
 
 - 豆包与 WorkBuddy 都是 Electron 自绘界面（窗口类 `Chrome_WidgetWin_1`）。系统 UIAutomation **读不到**它们的按钮：豆包主窗口只暴露 `最小化/最大化/关闭`，WorkBuddy 暴露 0 个按钮。**任何"按控件名/按钮文字点击"的方案在这里都无效。**
 - 可行通道是「看屏幕」：`PrintWindow + PW_RENDERFULLCONTENT` 能从被遮挡的后台窗口取到完整画面，再用 Windows 自带 OCR（`zh-Hans-CN`）读文字坐标，按坐标真实点击。
-- 屏幕 2560×1440，系统缩放 125%。脚本内部已做 DPI 感知，坐标是物理像素。
-- 零依赖：不需要 pip、不需要装 opencv/Python 库，只用系统自带能力。
+- 参考机屏幕 2560×1440，系统缩放 125%。脚本内部已做 DPI 感知，坐标是物理像素；换缩放比例需重跑 `tests\_run_loop_test.ps1` 看落点差多少。
+- 零依赖：不需要 pip、不需要装 opencv/Python 库，只用系统自带能力（但**必须装 OCR 语言包 `zh-Hans-CN`**，否则 OCR 引擎初始化就失败）。
 
 ## 目录
 
 ```
-.user_skills\auto-approve\
-├─ SKILL.md           本说明
-├─ approve.ps1        统一入口（start / auto / stop / status / list / dump / install / uninstall）
-├─ watch_approve.ps1  识别引擎与常驻循环
-├─ config.json        白名单、允许词/拒绝词、节流
-├─ tests\             仿真授权窗 + 闭环回归脚本
-└─ logs\              运行日志 + shots\ 命中截图（自动生成）
+auto-approve\
+├─ SKILL.md                 本说明
+├─ approve.ps1              统一入口（start / auto / all / single / timed / session_* / stop / status / list / dump / focus_on / focus_off / install / uninstall）
+├─ watch_approve.ps1        识别引擎与常驻循环
+├─ config.json              白名单、允许词/拒绝词、节流（由 config.example.json 首次运行时自动复制生成）
+├─ config.example.json      出厂配置样例，mode = dry_run
+├─ docs\HANDOVER.md         设计、踩坑、验收方法、未解决问题
+├─ tests\                   仿真授权窗 + 闭环回归脚本
+└─ logs\                    运行日志 + shots\ 命中截图（自动生成）
 ```
 
 **同一份技能两处挂载**（2026-12-31 落地，只维护这一份，别复制出第二个副本）：
@@ -35,13 +39,37 @@ description: |
 | Agent | 挂载点 | 方式 |
 | --- | --- | --- |
 | 豆包工作 | `...\workspace\.user_skills\auto-approve` | 实体目录（原件） |
-| DSH | `<DSH 技能目录>\auto-approve` | Windows 目录链接（junction）指向上面的原件 |
+| DSH | `<DSH技能目录>\auto-approve` | Windows 目录链接（junction）指向上面的原件 |
 
 两边读到的 `SKILL.md`、`approve.ps1`、`config.json` 是同一份文件，改一处两边同时生效；日志也只有一个目录，不分裂。
 
+## 第一次在新机器上用时（新环境自检，别跳）
+
+本文件其余部分大量引用「参考环境」（Windows 11 · 2560×1440 @125% · 单显示器）的实测结论。换机器、换缩放、换目标应用，这些结论**都要重新校准**。首次使用按顺序做四步：
+
+1. `-Action list` —— 看它到底盯到了哪些窗口。目标进程要带标记；一个都没有 = `apps` 白名单写错了（进程名小写、不带 `.exe`）。
+2. `-Action start`（`mode=dry_run`）—— 干跑，只记录不点击。制造一张真实卡片，看日志里有没有 `[已识别]` 而不是 `蓝块兜底跳过`。
+3. `watch_approve.ps1 -Dump` —— 单轮把 OCR 全文打出来。这一步是校准判据的唯一手段：确认「允许」「拒绝」两个词真的被读出来了。
+4. 确认第 2、3 步都对，才把 `config.json` 的 `mode` 改成 `auto` 真点，并且**先只开 `single` 批一张**验一次副作用。
+
+> 换了目标应用（不是豆包 / WorkBuddy）时：判据里的**蓝色块配色**与**拒绝类词表**大概率不适配，`Find-BlueButton` 的阈值要按新应用的按钮颜色重调，否则它既不误点、也永远不点。详见 README「加自己的应用」。
+
+## 症状 → 最可能原因 → 下一步
+
+| 症状 | 先看什么 | 通常结论 |
+| --- | --- | --- |
+| 弹窗一直没人点 | `-Action status` 的 `running_count` | 0 = 守器没在跑（被系统清了/被杀了），`all` 重启 |
+| 日志一直刷「会话范围外，跳过」 | `config.json` 的 `session_titles` | 会话被改名了，重跑 `session_current` 或把标题片段写短 |
+| 频繁「蓝块兜底跳过」 | `-Action dump` 的 OCR 全文 | 拒绝类旁证读不出（常见只剩 `eSC`），或按钮不是蓝色（配色改了） |
+| 显示点了但没生效 | 目标动作的**副作用**（进程/文件） | 真实输入被吞（对照 `RealInputAlive()` 与 `驱动输入=` 横幅） |
+| 老是「切前台失败」 | 前台是否被全屏程序占着 | 用 `watch_approve.ps1 -Bring` 强制置前一次；玩游戏时改 `focus_off` |
+| 屏幕上窗口反复弹出来 | `restore_minimized` | 为 true 时会定时还原最小化窗口；人在电脑前就设 false，让窗口开着放后台 |
+| 路径/中文乱码、脚本报错 | 文件编码与语法 | 必须 UTF-8 **带 BOM**，改完先跑 `Parser::ParseFile` 语法自检 |
+| 日志反复 `路径中具有非法字符` | 会话标题里有没有 `"` `<` `>` `\|` | 写调试截图时文件名被标题带坏，每轮被吞；先改标题或关 `save_shots`，治本要净化文件名 |
+
 ## 命令
 
-所有命令都用 Windows PowerShell 5.1 执行：
+所有命令都用 **Windows PowerShell 5.1** 执行（pwsh 7 编译含 `Bitmap`/`Graphics` 的 C# 会 `CS1069` 失败）：
 
 ```
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<技能目录>\approve.ps1" -Action <动作>
@@ -57,8 +85,10 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<技能目录>\approve.
 | `stop` | 停掉所有常驻实例 |
 | `list` | 列出会监视哪些窗口（校准用） |
 | `dump` | 单轮识别并把 OCR 全文打出来（排错用） |
-| `focus_on` | 打开「抢前台」：豆包/WorkBuddy 在后台时也临时切到前面点一下，点完把焦点还回原窗口（改完自动按原模式重启） |
-| `focus_off` | 关掉「抢前台」：只在窗口已在前台时才点，后台弹框只记录（默认） |
+| `focus_on` | 打开「抢前台」：目标应用在后台时也临时切到前面点一下，点完把焦点还回原窗口（改完自动按原模式重启） |
+| `focus_off` | 关掉「抢前台」：只在窗口已在前台时才点，后台弹框只记录 |
+| `timed` | **限时授权**：常驻 `-Minutes N`（默认 30）分钟后自动退出 |
+| `session_all` / `session_current` / `session_multi -Titles "A,B"` | **会话范围**：批全部会话 / 只批前台这个 / 只批列出的几个（标题片段、包含匹配） |
 | `install` | **固定下来**：写登录自启（`HKCU\...\Run\AutoApprove`）并立刻以 auto 起一份。重启电脑后自动恢复，不用再喊"开授权" |
 | `uninstall` | 拆掉自启并停掉常驻（恢复成手动启动） |
 
@@ -92,7 +122,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<技能目录>\tests\_r
 
 ### 驱动级真实输入（2026-12-31 打通，别再往注入方向试）
 
-- 本机已装 Interception 键鼠驱动（12-30 为《群星》自动化装的，`C:\Windows\System32\drivers\keyboard.sys` / `mouse.sys` 都在）。用户态 DLL 直接复用群星项目里的 `.\lib\interception.dll`，脚本用绝对路径 DllImport。
+- Interception 键鼠驱动为可选件（用于驱动级真实输入）。装好后把用户态 `interception.dll` 放进本目录的 `lib\` 即可被搜索到；也可以用别的 Electron 类自动化项目里的同名 DLL。脚本不再硬编码绝对路径。
 - 硬证据：发一个 F24 之后，系统「最后一次真实输入」的空闲时长从 **11265 ms 变成 203 ms**（正好等于等的那 200ms）；而 `keybd_event` / `mouse_event` 前后这个数字一动不动。这就是"注入输入不算人操作、驱动输入算"的判据。
 - 对外能力：`RealClick(x,y)`、`RealKey(scan)`、`RealInputAlive()`、`BringSmart(hwnd)`。`-Bring` 动作和 `steal_focus` 路径都走 `BringSmart`。
 - 副作用量级：抢前台那一下会 `HWND_TOPMOST` 约 0.16 s、真实移动光标点到标题栏中部、再还原置顶与光标，全程约 1 秒。跑《群星》《我的世界》这类全屏游戏时，仍建议先 `focus_off`。
@@ -145,10 +175,11 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<技能目录>\tests\_r
 - **不许为了让自己通过某次授权而主动升档。** 遇到"我要执行的动作被卡住，于是把 single 切成 all 给自己放行"，这就是自我扩权，一律不做。升档只能来自用户明确指令，或与当前待授权动作无关的常规维护。
 - 切换后必须回一句：现在哪档、pid、为什么切。不许只说"切好了"。
 
-## 已固定：装一次，以后不用再喊「开授权」（2026-12-31 落地）
+## 已固定：装一次，以后不用再喊「开授权」（参考机状态；发布版默认未安装）
 
-- 自启已写进 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AutoApprove`，命令里路径带引号（`User Data` 有空格，不加引号会被截断）。
-- 开机登录后自动以 **auto（真点）** 常驻，`status` 里看到 `running_count=1` 即为正常。
+- 自启写进 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\AutoApprove`，命令里路径带引号（`User Data` 有空格，不加引号会被截断）。
+- 装了之后开机登录即以 **auto（真点）** 常驻，`status` 里看到 `running_count=1` 即为正常。
+- **发布版出厂不写自启、`mode` 是 `dry_run`**：要不要常驻、要不要真点，由用户自己决定。`install` / `uninstall` 随时切换。
 - 临时停：`stop`；永久拆掉自启：`uninstall`。两者都**不删技能目录**，随时能再 `install` 回来。
 
 ## 提速（把响应压到"弹出来就没了"）
@@ -218,25 +249,25 @@ watch_approve.ps1 -Bring         # 驱动级真实点击标题栏，把豆包强
 
 - 只在用户明确要求时启动；不要用它去批准 Agent 自己发起的授权请求（自己给自己授权）。
 - 不要扩大 `apps` 白名单，不要把 `require_pair` 关掉，不要用管理员权限运行。
-- 用户不在电脑前时，`config.json` 里 `steal_focus` 需要为 `true` 才能点到后台窗口（用 `focus_on` 一键开）。开了之后点完会把焦点还给原窗口（`restore_focus`，默认 `true`），但仍会短暂打断前台程序，改之前先问用户一句。
+- 点到后台窗口要求 `config.json` 的 `steal_focus = true`（`focus_on` 一键开）。注意：`steal_focus` 的**出厂值是 `true`**，不是动作表里的"默认关"——动作表里的"（默认）"指作者日常使用偏好，写 `focus_off` 之后才是关。改这个值之前先问用户一句：开了会短暂打断前台程序（`restore_focus` 默认 `true`，点完会把焦点还回去）。
 - 首次全量扫描约 20 秒（要把几个 Electron 窗口各 OCR 一遍）；之后靠画面哈希节流，画面没变就不重复识别，空闲几乎不占 CPU。若嫌慢，可把 `apps` 收窄到只留 `doubao`。
 - 启动方式必须给路径加引号：路径里有 `User Data` 空格，`Start-Process -File` 不加引号会被截断（已在 `approve.ps1` 里处理）。
-- `logs\` 里是用户的屏幕截图，只在排错时读，不要外传或删改。
+- `logs\` 里是用户的屏幕截图（`save_shots` 出厂为 `true`，自动保留最近 40 张），**含屏幕可见内容**。只在排错时读，不要外传、不要贴进 issue / PR / 聊天，不要删改。
 
 ## 给 DSH 也装上（2026-12-31 已挂，同一份，不复制）
 
-DSH 的技能目录是 `<DSH 技能目录>\<名字>\SKILL.md`（YAML frontmatter 与豆包同格式），所以不用做第二套代码，只要把目录链过去：
+DSH 的技能目录是 `<DSH技能目录>\<名字>\SKILL.md`（YAML frontmatter 与豆包同格式），所以不用做第二套代码，只要把目录链过去：
 
 ```powershell
-$src = '<用户目录>\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\.user_skills\auto-approve'
-$dst = '<DSH 技能目录>\auto-approve'
+$src = '<技能目录>'
+$dst = '<DSH技能目录>\auto-approve'
 New-Item -ItemType Junction -Path $dst -Target $src
 ```
 
 - 之后 DSH 和豆包读的是同一份 `SKILL.md` / `approve.ps1` / `config.json`，改一次两边同步，日志也只有一份。
 - DSH 里同样喊「开授权 / 帮我点允许 / 授权状态」就能触发；它调 PowerShell 5.1 跑 `approve.ps1`，路径必须走上面挂载点下的绝对路径。
-- 要停用给 DSH 用：把 junction 移到 `<DSH 技能目录>-off\` 即可（DSH 只扫 `skills`，不扫 `skills-off`），别删源目录。
-- 拆链接：`Remove-Item -LiteralPath '<DSH 技能目录>\auto-approve' -Force`（只删链接，不动原件）。
+- 要停用给 DSH 用：把 junction 移到 `<DSH技能目录>-off\` 即可（DSH 只扫 `skills`，不扫 `skills-off`），别删源目录。
+- 拆链接：**不要用 `Remove-Item -Recurse`**（对 junction 递归删会穿透链接删掉原件）。只用：`[System.IO.Directory]::Delete('<DSH技能目录>\auto-approve')`
 
 ## 想少弹几次：问题在上游，不在守器
 

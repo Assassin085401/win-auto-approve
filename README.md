@@ -23,6 +23,10 @@
 
 ⚠️ 它**不是**绕过安全机制的工具：点击行为和你在电脑前手点完全一样，只是替代了你的手。UAC 提权弹窗、系统登录密码框它一律点不到（也不该点）。
 
+它要认的就是这种东西（真实弹窗截图；请求正文里的本地路径与设备地址已隐去）：
+
+![真实授权卡片](docs/img/real-card.png)
+
 ---
 
 ## 三种授权策略 × 三种会话范围
@@ -76,6 +80,8 @@ Get-WindowsCapability -Online -Name '*OCR*' | Where-Object Name -like '*zh-Hans*
 
 `-Action start` 是 dry-run：日志里会记「认到了哪张卡、按钮在哪」，但不点。建议新环境先这样跑一轮，确认判据在你这套界面/分辨率上成立。
 
+> **配置默认也是干跑**：`config.example.json` 首次运行会被复制成 `config.json`，其中 `mode` 出厂是 `dry_run`（只记录不点击）。确认它认对了窗口和按钮，再自己改成 `"mode": "auto"`，或者直接用 `-Action all`。这一步别省。
+
 ---
 
 ## 日常怎么用
@@ -95,6 +101,49 @@ Get-WindowsCapability -Online -Name '*OCR*' | Where-Object Name -like '*zh-Hans*
 
 ---
 
+## 验收：怎么证明它真的在工作
+
+日志说「已点击」只是旁证，四条里至少跑前三条：
+
+1. **仿真闭环**（不需要真实弹窗）：
+
+```powershell
+.\tests\_run_loop_test.ps1
+```
+
+它会弹一个仿真授权窗（「允许」+「拒绝」），等守器认出并点掉，按钮回调把回执写进 `tests\_test_result.txt`。判定标准只有一条：`RESULT=ALLOW_CLICKED`。仿真窗长这样（它只用来验链路，不是真实卡片）：
+
+![仿真授权窗](docs/img/sim-dialog.png)
+
+2. **会话范围过滤**：设一个必然匹配不上的会话名，日志里应持续出现「会话范围外，跳过」。
+3. **限时到期**：`-Action timed -Minutes 1`，等 80 秒，日志应出现「限时授权到期」，`status` 应为 `running_count=0`。
+4. **真实卡片**（唯一可信的验收）：验收标准不是日志说点掉了，而是**副作用真的发生**——`rustdesk` 进程起来、`adb` 起两个进程、目标文件出现。日志说「该窗口已不是授权框」只能算旁证。
+
+改了任何 `.ps1` 之后两件事必做：存成 **UTF-8 带 BOM**（PS 5.1 按 GBK 读无 BOM 的 UTF-8 会把中文读崩），以及用 `[System.Management.Automation.Language.Parser]::ParseFile` 做语法自检（0 错误才允许执行）。
+
+---
+
+## 出问题先看这三步
+
+```powershell
+.\approve.ps1 -Action status          # 在不在跑
+.\watch_approve.ps1 -Dump             # 这一轮认到了什么字
+# 再看 logs\shots\ 里最新那张截图，对照是"没认到"还是"认到但没点"
+```
+
+| 症状 | 最可能原因 |
+| --- | --- |
+| 弹窗没人点 | 守器没在跑（`running_count=0`，被系统清理或被杀） |
+| 日志刷「会话范围外，跳过」 | 会话被改名了，`session_titles` 对不上，改用 `session_current` 重记 |
+| 频繁「蓝块兜底跳过」 | 拒绝类旁证读不出（常见只剩 `eSC`），或按钮不是蓝色 |
+| 显示点了但没生效 | 真实输入被吞：看启动横幅 `驱动输入=True/False`，False 说明驱动级输入不可用 |
+| 老报「切前台失败」 | 前台被全屏程序占着，`.\watch_approve.ps1 -Bring` 强制置前一次；玩游戏时先 `-Action focus_off` |
+| 屏幕上窗口反复弹 | `restore_minimized=true` 在定时还原最小化窗口，人在电脑前设 `false` |
+| 日志反复 `路径中具有非法字符` | 会话标题里有 `"` `<` `>` `\|` 这类字符，写调试截图的文件名被带坏，每轮被吞一次识别；可先改标题或关 `save_shots` |
+| 脚本报错 / 中文乱码 | 文件没存 UTF-8 **带 BOM** |
+
+---
+
 ## 怎么加自己的应用
 
 改 `config.json` 的 `apps`：
@@ -111,6 +160,8 @@ Get-WindowsCapability -Online -Name '*OCR*' | Where-Object Name -like '*zh-Hans*
 
 **别把浏览器整类加进来** —— 网页里也有「允许」按钮，会误点。真要加，先把 `mode` 改成 `dry_run` 跑一段，看日志里它盯到的都是什么窗口。
 
+**光加白名单不够，判据也要跟着改**：真正决定认不认得出按钮的是两条——① 蓝色块阈值（`Find-BlueButton`：`B≥140`、`B-R≥50`、`B-G≥25`，宽≥100、高≥28、宽高比 2.5~8）；② 拒绝类旁证词表（`deny_words` + `esc`）。目标应用的按钮是绿的、灰的、描边的，或者文案不是中文/不是这套词，它**永远不点**（不会误点，但也没用）。改之前先用 `-Action dump` 把目标弹窗的 OCR 全文和截图打出来，量颜色和尺寸再动阈值，改完必须用仿真回归验一遍。
+
 ---
 
 ## 它怎么认出按钮的（三段，缺一不点）
@@ -120,6 +171,10 @@ Get-WindowsCapability -Online -Name '*OCR*' | Where-Object Name -like '*zh-Hans*
 3. **蓝色实心块**（像素判据：`B≥140 且 B-R≥50 且 B-G≥25`，成块、宽≥100、高≥28）+ 它**左侧同一行带**有一小段短文字，含拒绝类词或 `esc`。
 
 第 3 条是防误点的关键：授权卡的按钮恒定为「左白底拒绝 / 右蓝底允许」，而聊天正文里不会出现这种结构的蓝块 + 左侧短旁证。
+
+落到图上就是这两个框（图为真实弹窗截图）：
+
+![判据落在图上](docs/img/real-card-detected.png)
 
 实现细节、踩过的坑（为什么不能用 UIAutomation、为什么注入式输入绕不过前台锁、两种 DPI 系数怎么判）都在 [`docs/HANDOVER.md`](docs/HANDOVER.md)。
 
@@ -166,6 +221,7 @@ watch_approve.ps1      识别引擎 + 常驻循环（核心算法）
 config.example.json    配置示例（首次运行会自动复制成 config.json）
 docs/HANDOVER.md       移交文档：设计、踩坑、验收方法、未解决问题
 docs/SKILL.md          给 AI Agent 读的技能说明（怎么调这套脚本）
+docs/img/              README 配图（真实弹窗截图，正文已脱敏）
 tests/                 仿真授权窗 + 闭环回归脚本
 logs/                  运行日志与命中截图（已在 .gitignore 里）
 ```
@@ -177,6 +233,8 @@ logs/                  运行日志与命中截图（已在 .gitignore 里）
 - 仿真回归脚本偶发「点了但没点中」（真实卡片则稳定通过），怀疑是全屏 Overlay 类窗口吞点击，未定位。
 - 限时授权的「到期自动退出」路径代码已实现，但只在很短的时限上验证过参数生效，长时限未做耐久测试。
 - OCR 读不出 `esc` 时会保守不点（宁可漏，不许错）。
+- 会话标题含 Windows 非法文件名字符（`"` `<` `>` `|`）时，写调试截图会失败，日志出现 `本轮异常已拦下，守器继续：路径中具有非法字符`，每轮空转一次识别；治本要净化文件名。
+- 多显示器 / 非 125% 缩放 / 其他 Electron 应用（VS Code、微信、QQ）未验证：判据通用，但蓝块配色与旁证词表未必适配。
 
 详见 [`docs/HANDOVER.md`](docs/HANDOVER.md) 第 12 节。
 
