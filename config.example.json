@@ -1,0 +1,43 @@
+{
+  "_readme": "示例配置。首次使用请复制为 config.json，并按需修改；改完重跑 approve.ps1 -Action all 才生效。",
+  "_readme_apps": "apps 里每个元素的 process 是进程名（小写、不带 .exe），只在这个进程的窗口里找授权框。别把浏览器整类加进来，会误点网页上的按钮。",
+
+  "mode": "auto",
+  "interval_seconds": 0.6,
+  "cooldown_seconds": 6,
+  "save_shots": true,
+
+  "apps": [
+    { "process": "doubao" },
+    { "process": "workbuddy" }
+  ],
+
+  "allow_words": [
+    "允许访问", "允许本次", "允许一次", "允许并继续", "始终允许", "永久允许", "允许", "同意", "授权",
+    "Allow access", "Allow once", "Always allow", "Allow"
+  ],
+  "deny_words": [
+    "不允许并停止", "不允许", "拒绝", "取消", "暂不", "稍后",
+    "Deny", "Don't allow", "Cancel"
+  ],
+  "keywords": ["授权", "允许", "权限", "申请", "同意"],
+  "max_button_text_len": 14,
+  "require_pair": true,
+  "band_tolerance_px": 45,
+  "ocr_scale": 2.0,
+
+  "require_foreground": true,
+  "steal_focus": true,
+  "restore_focus": true,
+  "restore_minimized": true,
+
+  "real_input": true,
+  "interception_dll": "",
+
+  "approve_policy": "all",
+  "single_timeout_seconds": 180,
+  "expire_minutes": 0,
+
+  "session_scope": "all",
+  "session_titles": []
+}

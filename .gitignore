@@ -1,0 +1,13 @@
+# 运行产物与本地配置：不要提交
+logs/
+*.log
+*.png
+*.ps1.bak
+config.json
+
+# 测试产生的回执
+tests/_test_result.txt
+
+# 系统杂物
+Thumbs.db
+desktop.ini

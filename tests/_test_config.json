@@ -1,0 +1,16 @@
+{
+  "mode": "auto",
+  "interval_seconds": 0.8,
+  "cooldown_seconds": 3,
+  "save_shots": true,
+  "save_unknown_shots": true,
+  "steal_focus": true,
+  "restore_focus": true,
+  "apps": [ { "process": "powershell" } ],
+  "allow_words": [ "允许", "同意" ],
+  "deny_words": [ "拒绝", "取消" ],
+  "keywords": [ "允许", "授权", "申请", "请求" ],
+  "max_button_text_len": 8,
+  "require_pair": true,
+  "band_tolerance_px": 45
+}

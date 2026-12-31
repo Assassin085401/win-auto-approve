@@ -1,0 +1,9 @@
+﻿Form.Location={X=320,Y=240}
+Form.Size={Width=576, Height=279}
+Form.ClientSize={Width=560, Height=240}
+ClientOriginScreen={X=328,Y=271}
+Allow.Location={X=330,Y=140}  Allow.Size={Width=160, Height=58}
+AllowScreenTL={X=658,Y=411}
+AllowScreenCenter={X=738,Y=440}
+DenyScreenCenter={X=478,Y=440}
+AutoScaleMode=Inherit
